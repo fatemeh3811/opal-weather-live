@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Opal Weather</title><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Opal Weather">
+<link rel="apple-touch-icon" href="icon180.png"><link rel="icon" href="icon180.png">
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:18px;padding:24px;box-sizing:border-box;text-align:center;font:18px/1.45 system-ui,sans-serif;color:#14181b;background:#fff}
+img{width:96px}h1{font-size:28px;margin:0}p{margin:0;max-width:22em}.b{background:#14181b;color:#fff;border:0;border-radius:99px;padding:18px 34px;font:600 19px system-ui;text-decoration:none}
+@media(prefers-color-scheme:dark){body{background:#0f1114;color:#eee}.b{background:#eee;color:#111}}</style></head>
+<body><img src="icon180.png" alt=""><h1>Opal Weather</h1><p id="s" role="status">Opening…</p><a id="g" class="b" hidden>Get the Android app</a>
+<script>
+const $=i=>document.getElementById(i),say=t=>$('s').textContent=t,K=location.hash.slice(1);
+const raw=async f=>{const r=await fetch(f+'?'+Math.floor(Date.now()/6e4),{cache:'no-store'});if(!r.ok)throw 0;return new Uint8Array(await r.arrayBuffer())};
+const unlock=async b=>{const k=await crypto.subtle.importKey('raw',Uint8Array.from(K.match(/../g),h=>parseInt(h,16)),'AES-GCM',false,['decrypt']);return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},k,b.slice(12))};
+(async()=>{
+ if(!/^[0-9a-f]{64}$/.test(K))return say('This page needs your private link. Open the full link you were given.');
+ try{const app=await unlock(await raw('app.bin')),g=$('g');
+  g.href=URL.createObjectURL(new Blob([app],{type:'application/vnd.android.package-archive'}));g.download='Opal Weather.apk';g.hidden=false;
+  say('Tap the button. When the download ends, open it and tap Install.')}
+ catch{say('This did not open. Check your internet and try the full link again.')}
+})();
+</script></body></html>
