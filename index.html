@@ -10,7 +10,7 @@ img{width:96px}h1{font-size:28px;margin:0}p{margin:0;max-width:22em}.b{backgroun
 <script>
 (()=>{
 const $=i=>document.getElementById(i),say=t=>$('s').textContent=t,K=location.hash.slice(1);
-const raw=async f=>{const r=await fetch(f+'?'+Math.floor(Date.now()/6e4),{cache:'no-store'});if(!r.ok)throw 0;return new Uint8Array(await r.arrayBuffer())};
+const had={},raw=async f=>{const h=had[f],r=await fetch(f+'?'+Math.floor(Date.now()/6e4),{cache:'no-store',headers:h&&h.tag?{'If-None-Match':h.tag}:{}});if(r.status===304&&h)return h.b;if(!r.ok)throw 0;const b=new Uint8Array(await r.arrayBuffer());had[f]={tag:r.headers.get('etag'),b};return b};// a copy this page already has is not downloaded again
 const unlock=async b=>{const k=await crypto.subtle.importKey('raw',Uint8Array.from(K.match(/../g),h=>parseInt(h,16)),'AES-GCM',false,['decrypt']);return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},k,b.slice(12))};
 const open=async b=>{const v=await new Response(new Blob([await unlock(b)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),n=new DataView(v).getInt32(8),t=new TextDecoder();return{page:t.decode(new Uint8Array(v,12,n)),data:t.decode(new Uint8Array(v,12+n))}};
 const show=async()=>{let [p,w]=await Promise.all([raw('page.bin').then(open),raw('w.bin').then(open)]);const get=fetch.bind(window);
