@@ -8,6 +8,7 @@ img{width:96px}h1{font-size:28px;margin:0}p{margin:0;max-width:22em}.b{backgroun
 @media(prefers-color-scheme:dark){body{background:#0f1114;color:#eee}.b{background:#eee;color:#111}}</style></head>
 <body><img src="icon180.png" alt=""><h1>Opal Weather</h1><p id="s" role="status">Opening…</p><a id="g" class="b" hidden>Get the Android app</a>
 <script>
+(()=>{
 const $=i=>document.getElementById(i),say=t=>$('s').textContent=t,K=location.hash.slice(1);
 const raw=async f=>{const r=await fetch(f+'?'+Math.floor(Date.now()/6e4),{cache:'no-store'});if(!r.ok)throw 0;return new Uint8Array(await r.arrayBuffer())};
 const unlock=async b=>{const k=await crypto.subtle.importKey('raw',Uint8Array.from(K.match(/../g),h=>parseInt(h,16)),'AES-GCM',false,['decrypt']);return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},k,b.slice(12))};
@@ -18,10 +19,11 @@ const show=async()=>{let [p,w]=await Promise.all([raw('page.bin').then(open),raw
  h=h.slice(0,i)+'<script>window.OPAL_DATA='+w.data.replace(/<\//g,'<\\/')+'<\/script>'+h.slice(i);document.open();document.write(h);document.close()};
 (async()=>{
  if(!/^[0-9a-f]{64}$/.test(K))return say('This page needs your private link. Open the full link you were given.');
- if(!/Android/.test(navigator.userAgent))return show().catch(()=>say('This did not open. Check your internet and try the full link again.'));
+ if(!/Android/.test(navigator.userAgent)&&!/[?&]android\b/.test(location.search))return show().catch(()=>say('This did not open. Check your internet and try the full link again.'));
  try{const app=await unlock(await raw('app.bin')),g=$('g');
   g.href=URL.createObjectURL(new Blob([app],{type:'application/vnd.android.package-archive'}));g.download='Opal Weather.apk';g.hidden=false;
   say('Tap the button. When the download ends, open it and tap Install.')}
  catch{say('This did not open. Check your internet and try the full link again.')}
+})();
 })();
 </script></body></html>
