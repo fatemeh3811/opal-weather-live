@@ -7,23 +7,123 @@
 img{width:96px}h1{font-size:28px;margin:0}p{margin:0;max-width:22em}.b{background:#14181b;color:#fff;border:0;border-radius:99px;padding:18px 34px;font:600 19px system-ui;text-decoration:none}
 @media(prefers-color-scheme:dark){body{background:#0f1114;color:#eee}.b{background:#eee;color:#111}}</style></head>
 <body><img src="icon180.png" alt=""><h1>Opal Weather</h1><p id="s" role="status">Opening…</p><a id="g" class="b" hidden>Get the Android app</a>
+<button class="b" id="again" type="button" hidden>Try again</button>
 <script>
 (()=>{
+'use strict';
 const $=i=>document.getElementById(i),say=t=>$('s').textContent=t,K=location.hash.slice(1);
-const had={},raw=async f=>{const h=had[f],r=await fetch(f+'?'+Math.floor(Date.now()/6e4),{cache:'no-store',headers:h&&h.tag?{'If-None-Match':h.tag}:{}});if(r.status===304&&h)return h.b;if(!r.ok)throw 0;const b=new Uint8Array(await r.arrayBuffer());had[f]={tag:r.headers.get('etag'),b};return b};// a copy this page already has is not downloaded again
-const unlock=async b=>{const k=await crypto.subtle.importKey('raw',Uint8Array.from(K.match(/../g),h=>parseInt(h,16)),'AES-GCM',false,['decrypt']);return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},k,b.slice(12))};
-const open=async b=>{const v=await new Response(new Blob([await unlock(b)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),n=new DataView(v).getInt32(8),t=new TextDecoder();return{page:t.decode(new Uint8Array(v,12,n)),data:t.decode(new Uint8Array(v,12+n))}};
-const show=async()=>{let [p,w]=await Promise.all([raw('page.bin').then(open),raw('w.bin').then(open)]);const get=fetch.bind(window);
- window.fetch=async(u,o)=>/^data\.json/.test(u)?new Response((await open(await raw('w.bin'))).data):get(u,o);window.OPAL_HASH=location.hash;
- let h=p.page.replace(/<link rel="manifest"[^>]*>/,'').replace(/(<link rel="apple-touch-icon" href=")[^"]*/,'$1icon180.png');const i=h.lastIndexOf('<script');
- h=h.slice(0,i)+'<script>window.OPAL_DATA='+w.data.replace(/<\//g,'<\\/')+'<\/script>'+h.slice(i);document.open();document.write(h);document.close()};
-(async()=>{
- if(!/^[0-9a-f]{64}$/.test(K))return say('This page needs your private link. Open the full link you were given.');
- if(!/Android/.test(navigator.userAgent)&&!/[?&]android\b/.test(location.search))return show().catch(()=>say('This did not open. Check your internet and try the full link again.'));
- try{const app=await unlock(await raw('app.bin')),g=$('g');
-  g.href=URL.createObjectURL(new Blob([app],{type:'application/vnd.android.package-archive'}));g.download='Opal Weather.apk';g.hidden=false;
-  say('Tap the button. When the download ends, open it and tap Install.')}
- catch{say('This did not open. Check your internet and try the full link again.')}
-})();
+if(!/^[0-9a-f]{64}$/.test(K)){say('This page needs your private link. Open the full link you were given.');return}
+const apk=/Android/.test(navigator.userAgent)||/[?&]android\b/.test(location.search);
+const network=fetch.bind(window),held=new Map(),root=new URL('./',location.href);
+const cacheName='opal-locked-start-v1',slot=new URL('last-pair.bin',root).href;
+const bounded=(promise,ms)=>new Promise((resolve,reject)=>{
+ const timer=setTimeout(()=>reject(Error()),ms);
+ promise.then(resolve,reject).finally(()=>clearTimeout(timer))
+});
+const unlock=async b=>{
+ const k=await crypto.subtle.importKey('raw',Uint8Array.from(K.match(/../g),h=>parseInt(h,16)),'AES-GCM',false,['decrypt']);
+ return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},k,b.slice(12))
+};
+const hash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),n=>n.toString(16).padStart(2,'0')).join('');
+async function decode(b,screen){
+ const raw=await unlock(b),v=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ const n=new DataView(v).getInt32(8),t=new TextDecoder('utf-8',{fatal:true});
+ if(n<0||12+n>=v.byteLength||screen!==(n>0))throw Error();
+ const page=t.decode(new Uint8Array(v,12,n)),data=t.decode(new Uint8Array(v,12+n)),j=JSON.parse(data);
+ if(!j||j.v!==2||!Number.isSafeInteger(j.made)||!(j.t>0)||j.t>j.made||!['P','Q','Y','O','H'].every(x=>Array.isArray(j[x]))||!j.R)throw Error();
+ if(screen&&page.lastIndexOf('<script')<0)throw Error();
+ return {b,page,data,j,digest:screen?await hash(b):null}
+}
+async function read(file){
+ const prev=held.get(file),ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),12000);
+ try{
+  const r=await network(file+'?'+Math.floor(Date.now()/60000),{cache:'no-store',redirect:'error',signal:ctrl.signal,
+   headers:prev?.etag?{'If-None-Match':prev.etag}:{}});
+  if(r.status===304&&prev)return prev;
+  if(!r.ok)throw Error();
+  const b=new Uint8Array(await r.arrayBuffer());
+  if(file==='app.bin')return await unlock(b);
+  const frame=await decode(b,file==='page.bin');
+  frame.etag=r.headers.get('etag');
+  if(!prev||frame.j.made>=prev.j.made)held.set(file,frame);
+  return frame
+ }finally{clearTimeout(timer)}
+}
+function matches(p,w){
+ return !!(p&&w&&(!w.j.screenPacket||p.digest===w.j.screenPacket)&&
+  (!p.j.pv||!w.j.pv||p.j.pv===w.j.pv)&&w.j.made>=p.j.made&&w.j.t>=p.j.t)
+}
+// One atomic cache entry. Its only contents are the packet length and the two
+// original encrypted packets. Reopen and validate with the current link every time.
+async function cached(){
+ const r=await (await caches.open(cacheName)).match(slot);
+ if(!r)return null;
+ const bytes=new Uint8Array(await r.arrayBuffer()),n=new DataView(bytes.buffer).getUint32(0);
+ if(!n||n>bytes.length-4)throw Error();
+ const p=await decode(bytes.slice(4,4+n),true);
+ const w=bytes.length===n+4?p:await decode(bytes.slice(4+n),false);
+ if(!matches(p,w))throw Error();
+ return {p,w}
+}
+let saves=Promise.resolve(),stored=-1;
+function save(pair){
+ if(!matches(pair.p,pair.w)||pair.w.j.made<=stored)return;
+ const {p,w}=pair;
+ saves=saves.then(async()=>{
+  if(w.j.made<=stored)return;
+  const cache=await caches.open(cacheName),size=new DataView(new ArrayBuffer(4));
+  size.setUint32(0,p.b.length);
+  const bytes=new Blob([size.buffer,p.b,p===w?'':w.b],{type:'application/octet-stream'});
+  await cache.put(slot,new Response(bytes));stored=w.j.made
+ }).catch(()=>{})
+}
+async function show(){
+ const safe=p=>p.catch(()=>null);
+ const [saved,p,w]=await Promise.all([safe(bounded(cached(),2400)),safe(read('page.bin')),safe(read('w.bin'))]);
+ if(saved)stored=saved.w.j.made;
+ const choices=[];
+ if(saved)choices.push({...saved,old:true});
+ if(p)choices.push({p,w:p,old:true});
+ for(const page of [p,saved?.p])if(matches(page,w))choices.push({p:page,w,old:false});
+ choices.sort((x,y)=>y.w.j.made-x.w.j.made||Number(x.old)-Number(y.old));
+ const pair=choices[0];if(!pair)throw Error();
+ const pending=new Map([[pair.w.j.made,pair]]);
+ window.OPAL_ACCEPT=made=>{const item=pending.get(made);if(item){pending.delete(made);save(item)}};
+ window.OPAL_HASH=location.hash;
+ window.OPAL_SAVED=pair.old;
+ window.fetch=async(u,o)=>{
+  if(!/^data\.json(?:\?|$)/.test(u))return network(u,o);
+  const fresh=await read('w.bin');
+  if(matches(pair.p,fresh)){pending.clear();pending.set(fresh.j.made,{p:pair.p,w:fresh})}
+  return new Response(fresh.data,{headers:{'Content-Type':'application/json'}})
+ };
+ let h=pair.p.page.replace(/<link rel="manifest"[^>]*>/,'').replace(/(<link rel="apple-touch-icon" href=")[^"]*/,'$1icon180.png');
+ const i=h.lastIndexOf('<script');
+ h=h.slice(0,i)+'<script>window.OPAL_DATA='+pair.w.data.replace(/<\//g,'<\\/')+'<\/script>'+h.slice(i);
+ done=true;document.open();document.write(h);document.close()
+}
+async function download(){
+ const app=await read('app.bin'),g=$('g');
+ g.href=URL.createObjectURL(new Blob([app],{type:'application/vnd.android.package-archive'}));g.download='Opal Weather.apk';g.hidden=false;
+ say('Tap the button. When the download ends, open it and tap Install.');done=true
+}
+let done=false,busy=false,retry,failed=0;
+async function start(){
+ if(done||busy)return;
+ busy=true;clearTimeout(retry);$('again').hidden=true;say('Opening…');
+ try{await (apk?download():show())}
+ catch{
+  if(!done){
+   say('Could not open yet. Keep your original private link. We will try again automatically.');
+   $('again').hidden=false;
+   if(!document.hidden)retry=setTimeout(start,Math.min(60000,3000*2**Math.min(5,failed++)))
+  }
+ }finally{busy=false}
+}
+$('again').onclick=start;
+for(const event of ['online','pageshow','focus'])addEventListener(event,()=>{if(!document.hidden&&!done&&!busy)start()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(retry);else start()});
+if(!apk&&navigator.serviceWorker)navigator.serviceWorker.register('opal-shell.js',{scope:'./',updateViaCache:'none'}).catch(()=>{});
+start()
 })();
 </script></body></html>
