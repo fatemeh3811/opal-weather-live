@@ -55,10 +55,30 @@ function matches(p,w){
 }
 // One atomic cache entry. Its only contents are the packet length and the two
 // original encrypted packets. Reopen and validate with the current link every time.
+// Store one complete encrypted pair as an atomic value. Keys stay in the private URL.
+// Keep the former Cache Storage reader for upgrades or restricted browser storage.
+function lockedPair(data){
+ return new Promise((resolve,reject)=>{
+  const q=indexedDB.open(cacheName,1);
+  q.onupgradeneeded=()=>q.result.createObjectStore('pairs');
+  q.onerror=()=>reject(q.error);
+  q.onblocked=()=>reject(Error());
+  q.onsuccess=()=>{
+   const db=q.result,tx=db.transaction('pairs',data?'readwrite':'readonly'),os=tx.objectStore('pairs');
+   const request=data?os.put(data,slot):os.get(slot);
+   tx.oncomplete=()=>{db.close();resolve(request.result)};
+   tx.onabort=()=>{db.close();reject(tx.error)}
+  };
+ })
+}
 async function cached(){
- const r=await (await caches.open(cacheName)).match(slot);
- if(!r)return null;
- const bytes=new Uint8Array(await r.arrayBuffer()),n=new DataView(bytes.buffer).getUint32(0);
+ let raw=await lockedPair().catch(()=>null);
+ if(!raw){
+  const r=await (await caches.open(cacheName)).match(slot);
+  if(!r)return null;
+  raw=await r.arrayBuffer()
+ }
+ const bytes=new Uint8Array(raw),n=new DataView(bytes.buffer).getUint32(0);
  if(!n||n>bytes.length-4)throw Error();
  const p=await decode(bytes.slice(4,4+n),true);
  const w=bytes.length===n+4?p:await decode(bytes.slice(4+n),false);
@@ -71,10 +91,15 @@ function save(pair){
  const {p,w}=pair;
  saves=saves.then(async()=>{
   if(w.j.made<=stored)return;
-  const cache=await caches.open(cacheName),size=new DataView(new ArrayBuffer(4));
+  const size=new DataView(new ArrayBuffer(4));
   size.setUint32(0,p.b.length);
-  const bytes=new Blob([size.buffer,p.b,p===w?'':w.b],{type:'application/octet-stream'});
-  await cache.put(slot,new Response(bytes));stored=w.j.made
+  const bytes=new Uint8Array(4+p.b.length+(p===w?0:w.b.length));
+  bytes.set(new Uint8Array(size.buffer));bytes.set(p.b,4);if(p!==w)bytes.set(w.b,4+p.b.length);
+  try{await lockedPair(bytes.buffer)}catch{
+   const cache=await caches.open(cacheName);
+   await cache.put(slot,new Response(bytes.buffer,{headers:{'Content-Type':'application/octet-stream'}}))
+  }
+  stored=w.j.made
  }).catch(()=>{})
 }
 async function show(){
@@ -94,7 +119,15 @@ async function show(){
  window.fetch=async(u,o)=>{
   if(!/^data\.json(?:\?|$)/.test(u))return network(u,o);
   const fresh=await read('w.bin');
-  if(matches(pair.p,fresh)){pending.clear();pending.set(fresh.j.made,{p:pair.p,w:fresh})}
+  // A publisher may rotate encrypted packets even with the same viewer code.
+  // Pair the new data with its own authenticated screen before offering it to
+  // the cache. OPAL_ACCEPT is still required. Never run a replacement script here.
+  let screen=pair.p;
+  if(!matches(screen,fresh)&&fresh.j.pv===screen.j.pv&&fresh.j.made>=screen.j.made){
+   const candidate=await read('page.bin').catch(()=>null);
+   if(matches(candidate,fresh)&&candidate.page===screen.page)screen=candidate;
+  }
+  if(matches(screen,fresh)){pending.clear();pending.set(fresh.j.made,{p:screen,w:fresh})}
   return new Response(fresh.data,{headers:{'Content-Type':'application/json'}})
  };
  let h=pair.p.page.replace(/<link rel="manifest"[^>]*>/,'').replace(/(<link rel="apple-touch-icon" href=")[^"]*/,'$1icon180.png');
